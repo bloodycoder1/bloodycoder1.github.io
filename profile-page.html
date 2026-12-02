@@ -591,6 +591,28 @@
         /* ================= THEME TOGGLE ================= */
         var themeToggle = document.getElementById("themeToggle");
         var themeLabel = themeToggle ? themeToggle.querySelector(".theme-label") : null;
+        /* Finish colours for the 3D object. Picking a finish re-themes the
+           WHOLE page to match: accent buttons, links, bars, chips, the hero
+           grid, the particle field and the scene rim light all follow it.
+           Each finish has a light-mode and a dark-mode variant so text and
+           accents stay readable on either background. */
+        var FINISHES = {
+          "0x14b8a6": { hex: 0x14b8a6, light: { accent: "#0f766e", bright: "#14b8a6" }, dark: { accent: "#2dd4bf", bright: "#5eead4" } },
+          "0xf59e0b": { hex: 0xf59e0b, light: { accent: "#b45309", bright: "#d97706" }, dark: { accent: "#fbbf24", bright: "#fcd34d" } },
+          "0x38bdf8": { hex: 0x38bdf8, light: { accent: "#0369a1", bright: "#0284c7" }, dark: { accent: "#38bdf8", bright: "#7dd3fc" } },
+          "0xa3e635": { hex: 0xa3e635, light: { accent: "#4d7c0f", bright: "#65a30d" }, dark: { accent: "#a3e635", bright: "#bef264" } }
+        };
+        var currentFinish = "0x14b8a6";
+        function applyFinishVars() {
+          var f = FINISHES[currentFinish] || FINISHES["0x14b8a6"];
+          var dark = isDarkTheme();
+          var v = dark ? f.dark : f.light;
+          var st = document.documentElement.style;
+          st.setProperty("--accent", v.accent);
+          st.setProperty("--accent-bright", v.bright);
+          var r = (f.hex >> 16) & 255, g = (f.hex >> 8) & 255, b = f.hex & 255;
+          st.setProperty("--scene-grid", "rgba(" + r + ", " + g + ", " + b + ", " + (dark ? "0.09" : "0.12") + ")");
+        }
         function isDarkTheme() {
           var attr = document.documentElement.getAttribute("data-theme");
           if (attr === "dark") return true;
@@ -608,38 +630,44 @@
           if (themeLabel) themeLabel.textContent = dark ? "Light" : "Dark";
         }
         function applyThemeFog() {
-          // scene/points are defined later in this closure; guard for early calls
+          // scene/points/rimLight are defined later in this closure; guard for early calls
           try {
             var dark = isDarkTheme();
+            var f = FINISHES[currentFinish] || FINISHES["0x14b8a6"];
             if (typeof scene !== "undefined" && scene && scene.fog) {
               scene.fog.color.set(dark ? 0x090d12 : 0xe2e8ee);
             }
             if (typeof points !== "undefined" && points && points.material) {
-              points.material.color.set(dark ? 0x2dd4bf : 0x0f766e);
+              points.material.color.set(f.hex);
               points.material.opacity = dark ? 0.75 : 0.5;
+            }
+            if (typeof rimLight !== "undefined" && rimLight) {
+              rimLight.color.set(f.hex);
             }
           } catch (e) {}
         }
         if (themeToggle) {
           syncThemeToggle();
+          applyFinishVars();
           themeToggle.addEventListener("click", function () {
             var next = isDarkTheme() ? "light" : "dark";
             document.documentElement.setAttribute("data-theme", next);
             syncThemeToggle();
+            applyFinishVars();
             applyThemeFog();
           });
           // Keep toggle in sync if system preference changes and no manual choice has diverged too far
           try {
             var mq = window.matchMedia("(prefers-color-scheme: dark)");
             if (mq && mq.addEventListener) {
-              mq.addEventListener("change", function () { syncThemeToggle(); applyThemeFog(); });
+              mq.addEventListener("change", function () { syncThemeToggle(); applyFinishVars(); applyThemeFog(); });
             }
           } catch (e) {}
         }
 
         /* ================= THREE.JS SCENE ================= */
         var wrap = document.getElementById("scene-wrap");
-        var scene, camera, renderer, heroMesh, heroMat, group, rings, shards, points;
+        var scene, camera, renderer, heroMesh, heroMat, group, rings, shards, points, rimLight;
         var spinOn = !reduced;
         var targetRX = 0.15, targetRY = 0.4, curRX = 0.15, curRY = 0.4;
         var velY = 0, dragging = false, lastX = 0, lastY = 0;
@@ -693,7 +721,7 @@
           scene.add(group);
 
           heroMat = new THREE.MeshStandardMaterial({
-            color: 0x14b8a6, metalness: 0.85, roughness: 0.28
+            color: (FINISHES[currentFinish] || FINISHES["0x14b8a6"]).hex, metalness: 0.85, roughness: 0.28
           });
           heroMesh = new THREE.Mesh(SHAPES.knot(), heroMat);
           group.add(heroMesh);
@@ -740,7 +768,8 @@
           // Lights: key, fill, rim
           var key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(4, 6, 6); scene.add(key);
           var fill = new THREE.DirectionalLight(0xbfe3ff, 0.7); fill.position.set(-6, 2, 3); scene.add(fill);
-          var rim = new THREE.PointLight(0x2dd4bf, 30, 30); rim.position.set(-4, -3, -4); scene.add(rim);
+          var rim = new THREE.PointLight(0x14b8a6, 30, 30); rim.position.set(-4, -3, -4); scene.add(rim);
+          rimLight = rim;
           scene.add(new THREE.AmbientLight(0xffffff, 0.25));
 
           layoutGroup();
@@ -857,7 +886,11 @@
           sw.addEventListener("click", function () {
             swatches.forEach(function (s) { s.setAttribute("aria-pressed", "false"); });
             sw.setAttribute("aria-pressed", "true");
-            if (heroMat) heroMat.color.setHex(parseInt(sw.getAttribute("data-color"), 10));
+            currentFinish = sw.getAttribute("data-color");
+            if (heroMat) heroMat.color.setHex(Number(currentFinish));
+            // The whole page theme follows the 3D object's colour.
+            applyFinishVars();
+            applyThemeFog();
           });
         });
         var wireBtn = document.getElementById("wireBtn");
